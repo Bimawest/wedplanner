@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wedding Planner Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background-color: #f0f2f5; padding: 20px; color: #333; }
+        .container { max-width: 950px; margin: auto; background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        h2, h3 { color: #2d6a4f; border-bottom: 2px solid #d8e2dc; padding-bottom: 5px; }
+        .chart-box { height: 320px; margin-bottom: 30px; padding: 10px; background: #fff; border: 1px solid #333; border-radius: 8px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; background: #fff; margin-bottom: 20px; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: left; font-size: 14px; }
+        th { background-color: #2d6a4f; color: white; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+        input[type="number"] { width: 110px; padding: 6px; border: 1px solid #ccc; border-radius: 4px; }
+        select { padding: 6px; border-radius: 4px; cursor: pointer; }
+        .negative { color: #d93025; font-weight: bold; }
+        .positive { color: #1e8e3e; font-weight: bold; }
+        .loading-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.7); z-index: 1000; text-align: center; padding-top: 20%; font-weight: bold; }
+        small { color: #666; display: block; font-style: italic; }
+    </style>
+</head>
+<body>
+
+<div id="loader" class="loading-overlay">⏳ Menyimpan ke Spreadsheet...</div>
+
+<div class="container">
+    <h2>💍 Wedding Planner Dashboard</h2>
+    <p id="status-msg">Memuat data...</p>
+
+    <h3>📋 Checklist Dokumen</h3>
+    <table id="tabelPersiapan">
+        <thead>
+            <tr><th>Nama Dokumen</th><th style="width: 150px;">Status</th><th>Keterangan</th></tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <h3>🎁 Checklist Seserahan</h3>
+    <table id="tabelSeserahan">
+        <thead>
+            <tr><th>Kategori</th><th>Item</th><th style="width: 150px;">Status</th><th>Keterangan (Harga)</th></tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <h3>💰 Rincian Anggaran</h3>
+    <table id="tabelDana">
+        <thead>
+            <tr><th>Item</th><th>Estimasi</th><th>Realisasi</th><th>Selisih</th></tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <h3>📊 Indikator Progres Pembayaran</h3>
+    <div class="chart-box"><canvas id="budgetChart"></canvas></div>
+</div>
+
+<script>
+    // GANTI DENGAN URL WEB APP ANDA
+    const webAppUrl = "https://script.google.com/macros/s/AKfycbxS6pg9eJlvKJbMjob9I5fYknXStyOP-POmBHISlSuz0EA46cN2JkoSWBco0auN8Cf3CQ/exec";
+    let myChart = null;
+
+    const getStatusColor = (val) => {
+        if (val === "✅ Selesai") return "#28a745";
+        if (val === "☐ On Proses") return "#00BFFF";
+        return "#ef233c";
+    };
+
+    async function ambilData() {
+        try {
+            const response = await fetch(webAppUrl);
+            const data = await response.json();
+            if (data.success) {
+                document.getElementById('status-msg').innerText = "✅ Terhubung ke Spreadsheet";
+                renderTabel(data);
+                renderChart(data.dana);
+            }
+        } catch (e) { 
+            document.getElementById('status-msg').innerText = "❌ Gagal memuat data";
+        }
+    }
+
+    function renderTabel(data) {
+        // PERSIAPAN
+        const tbodyP = document.querySelector("#tabelPersiapan tbody");
+        tbodyP.innerHTML = data.persiapan.map((row, i) => {
+            if(!row[1]) return "";
+            return `<tr>
+                <td><strong>${row[1]}</strong><small>${row[0] || ''}</small></td>
+                <td>
+                    <select onchange="updatePersiapan(${i}, this.value, this)" style="background-color: ${getStatusColor(row[2])};">
+                        <option value="☐ Belum" ${row[2] === "☐ Belum" ? "selected" : ""}>Belum</option>
+                        <option value="☐ On Proses" ${row[2] === "☐ On Proses" ? "selected" : ""}>On Proses</option>
+                        <option value="✅ Selesai" ${row[2] === "✅ Selesai" ? "selected" : ""}>Selesai</option>
+                    </select>
+                </td>
+                <td><small>${row[3] || '-'}</small></td>
+            </tr>`;
+        }).join("");
+
+        // SESERAHAN
+        const tbodyS = document.querySelector("#tabelSeserahan tbody");
+        tbodyS.innerHTML = data.seserahan.map((row, i) => {
+            if(!row[1]) return "";
+            return `<tr>
+                <td>${row[0] || ''}</td>
+                <td><strong>${row[1]}</strong></td>
+                <td>
+                    <select onchange="updateSeserahan(${i}, 'Status', this.value, this)" style="background-color: ${getStatusColor(row[2])};">
+                        <option value="☐ Belum" ${row[2] === "☐ Belum" ? "selected" : ""}>Belum</option>
+                        <option value="☐ On Proses" ${row[2] === "☐ On Proses" ? "selected" : ""}>On Proses</option>
+                        <option value="✅ Selesai" ${row[2] === "✅ Selesai" ? "selected" : ""}>Selesai</option>
+                    </select>
+                </td>
+                <td><input type="text" value="${row[3] || ''}" onchange="updateSeserahan(${i}, 'keterangan', this.value)"></td>
+            </tr>`;
+        }).join("");
+
+        // DANA
+        const tbodyD = document.querySelector("#tabelDana tbody");
+        tbodyD.innerHTML = data.dana.map((row, i) => {
+            if(!row[0]) return "";
+            const est = Number(row[1]) || 0;
+            const real = Number(row[2]) || 0;
+            const selisih = est - real;
+            const isTotal = row[0].toUpperCase() === "TOTAL";
+            return `<tr style="${isTotal ? 'font-weight:bold; background:#e8f5e9;' : ''}">
+                <td>${row[0]}</td>
+                <td>${isTotal ? formatRupiah(est) : `<input type="number" value="${est}" onchange="updateDana(${i}, 'estimasi', this.value)">`}</td>
+                <td>${isTotal ? formatRupiah(real) : `<input type="number" value="${real}" onchange="updateDana(${i}, 'realisasi', this.value)">`}</td>
+                <td class="${selisih < 0 ? 'negative' : 'positive'}">${formatRupiah(selisih)}</td>
+            </tr>`;
+        }).join("");
+    }
+
+    async function kirimData(payload) {
+        document.getElementById('loader').style.display = "block";
+        try {
+            await fetch(webAppUrl, { 
+                method: "POST", 
+                body: JSON.stringify(payload) 
+            });
+            // Beri jeda agar GAS selesai memproses sebelum ambil data baru
+            setTimeout(() => {
+                document.getElementById('loader').style.display = "none";
+                ambilData();
+            }, 1000);
+        } catch (e) { 
+            console.error(e);
+            document.getElementById('loader').style.display = "none";
+            alert("Perubahan dikirim (Cek spreadsheet Anda)");
+            ambilData();
+        }
+    }
+
+    function updatePersiapan(rowIndex, val, el) { 
+        el.style.backgroundColor = getStatusColor(val);
+        kirimData({ type: "editPersiapan", row: rowIndex, value: val }); 
+    }
+    
+    function updateDana(rowIndex, fieldName, val) { 
+        kirimData({ type: "editDana", row: rowIndex, field: fieldName, value: Number(val) }); 
+    }
+
+    function updateSeserahan(rowIndex, fieldName, val, el) {
+        if(el) el.style.backgroundColor = getStatusColor(val);
+        kirimData({ type: "editSeserahan", row: rowIndex, field: fieldName, value: val });
+    }
+
+    function formatRupiah(angka) { 
+        return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka); 
+    }
+
+    function renderChart(dana) {
+        const ctx = document.getElementById('budgetChart').getContext('2d');
+        if (myChart) myChart.destroy();
+        const items = dana.filter(r => r[0] && r[0].toUpperCase() !== "TOTAL");
+        myChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: items.map(r => r[0]),
+                datasets: [
+                    { label: 'Lunas (%)', data: items.map(r => Math.min(((Number(r[2])||0)/(Number(r[1])||1))*100, 100)), backgroundColor: '#4361ee' },
+                    { label: 'Sisa (%)', data: items.map(r => {
+                        const sisa = (((Number(r[1])||1)-(Number(r[2])||0))/(Number(r[1])||1))*100;
+                        return sisa > 0 ? -sisa : 0;
+                    }), backgroundColor: '#ef233c' }
+                ]
+            },
+            options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, min: -100, max: 100 } } }
+        });
+    }
+
+    ambilData();
+</script>
+</body>
+</html>
